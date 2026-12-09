@@ -111,7 +111,7 @@ Include `productionSystemPrompt` (excerpt of the real prompt under test), `targe
 3. If historical traces exist in the project, call `dry_run_grader_on_traces` on the created evals to report how the new graders score real traffic.
 4. **If Option 2 (default) was chosen**:
    - Execute the starter test cases against the user's real local entrypoint/orchestrator (mocking any state-changing external tools so nothing destructive runs).
-   - If the live model API is unreachable in the current environment (e.g., outbound network blocked / `ENOTFOUND`), **do not** fabricate outputs or call `log_trial_results`; report the exact network blocker and any offline unit checks verified.
+   - **Sandbox fallback**: If outbound model API access is blocked in this environment (e.g. `ENOTFOUND` / network restricted), **do not** fabricate outputs or stop at a dead end. Instead, generate a gitignored local runner script (e.g. `.tmp/run-eval-<evalId>.ts` or `.py` matching the repo's stack) that runs the real model cases using local env keys and writes `.tmp/eval-results-<evalId>.json` (`[{ testCaseId, actualOutput, toolCalls, outcomeEvidence, latencyMs }]`), print the single Terminal command for the user to run locally, and tell them to reply once it finishes so you can submit that JSON via `log_trial_results`.
    - When real model outputs succeed, capture each case's `actualOutput`, independently observed `toolCalls`, `outcomeEvidence`, `latencyMs`, and exact `model` ID.
    - Call `log_trial_results` with `autoGrade: true`, `evalId`, `model`, `idempotencyKey`, and the current git SHA / prompt version tag.
    - Report the Trial #1 pass rate, top failing cases, and direct links/names in ProductEvals.
