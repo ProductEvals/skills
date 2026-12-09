@@ -5,13 +5,13 @@ description: Scan an AI codebase (orchestrator, subagents, tool schemas, system 
 
 # ProductEvals Auto-Eval Architect Skill
 
-Inspect the target repository's real AI architecture (orchestrator, subagents, tool calls, system prompts, and output contracts), propose 3–5 high-signal evaluations ranked by business blast radius, confirm once with the user, create them in ProductEvals via MCP, and (by default, after confirmation) run Trial #1 so scorecards populate on day 1.
+Inspect the target repository's real AI architecture (orchestrator, subagents, tool calls, system prompts, and output contracts), propose a comprehensive, risk-ranked set of code-grounded evaluations covering each distinct AI surface, confirm once with the user, create them in ProductEvals via MCP, and (by default, after confirmation) run Trial #1 so scorecards populate on day 1.
 
 ## Rules (Always Follow)
 
 1. **Inspect real code first — never invent generic evals.** Read the actual orchestrator, router, subagent prompts, tool schemas, output validators, and refusal rules before designing a single eval.
 2. **Check existing ProductEvals coverage first.** When ProductEvals MCP is connected, call `list_projects` and `list_evals` (and `list_traces` if available) before proposing anything so you never duplicate existing evals.
-3. **Avoid eval slop.** Propose **3 to 5** targeted, high-blast-radius evals—never 15 generic "is it helpful/polite" rubrics. Every failure mode and grader must trace directly to a specific file, prompt rule, or tool contract in the repo.
+3. **Avoid eval slop—without artificially capping coverage.** Size the suite to match the codebase's real AI architecture (for example, 1 eval per distinct orchestrator, subagent, high-risk tool workflow, or critical guardrail). Never create redundant or generic "is it helpful/polite" filler rubrics; every failure mode and grader must trace directly to a specific file, prompt rule, or tool contract in the repo.
 4. **Deterministic first, binary AI Judge second.** Use `deterministic` or `code_js` (QuickJS WASM) graders for everything verifiable in code (JSON validity, required/forbidden tool calls, argument schema, max tool calls, latency, banned phrases). Use `ai_judge` with `scoringMode: "binary"` ONLY for subjective criteria, quoting the repo's exact policy rules in `judgePrompt` and `rubricCriteria`.
 5. **Confirm ONCE before creating evals or running Trial #1.** Present your blueprint table (eval names, target files/agents, graders, case count) and explicitly ask the user to confirm:
    - **Option 1**: Create draft evals only (and dry-run graders on existing traces if any).
@@ -42,9 +42,9 @@ Search the repository and map every AI surface into a concise inventory:
 
 ---
 
-## Stage 2 — Risk-Ranked Eval Blueprint (3–5 Evals Max)
+## Stage 2 — Risk-Ranked Eval Blueprint
 
-Rank uncovered AI surfaces by business blast radius and select **3–5 evals** matching the codebase's real architecture:
+Rank every uncovered AI surface by business blast radius and propose **one focused eval per distinct surface** (orchestrator, each specialist subagent, high-risk tool workflows, structured-output contracts, and critical recovery/guardrail paths)—do not impose an arbitrary cap if the codebase has more real agent features, and do not pad with filler if it only has a few:
 
 | Pattern | When to include | Core failure modes |
 | --- | --- | --- |

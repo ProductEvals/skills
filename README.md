@@ -15,7 +15,7 @@ npx skills add ProductEvals/skills --skill productevals-auto-eval
 ## Included Skills
 
 - **`productevals-ai`** ([`skills/productevals-ai/SKILL.md`](./skills/productevals-ai/SKILL.md)) — Inspects existing telemetry, chooses OpenTelemetry OTLP/HTTP JSON (JS/TS) or non-blocking HTTP JSON (TypeScript, Python, MCP servers), configures environment variables safely, and verifies the first real interaction in ProductEvals.
-- **`productevals-auto-eval`** ([`skills/productevals-auto-eval/SKILL.md`](./skills/productevals-auto-eval/SKILL.md)) — Scans an AI codebase (orchestrator, subagents, handoffs, tool schemas, system prompts, and guardrails), proposes 3–5 risk-ranked evals, creates draft evals in ProductEvals via MCP, and optionally runs Trial #1 against the local agent.
+- **`productevals-auto-eval`** ([`skills/productevals-auto-eval/SKILL.md`](./skills/productevals-auto-eval/SKILL.md)) — Scans an AI codebase (orchestrator, subagents, handoffs, tool schemas, system prompts, and guardrails), proposes risk-ranked evals covering each distinct AI surface, creates draft evals in ProductEvals via MCP, and optionally runs Trial #1 against the local agent.
 
 ## Links
 
