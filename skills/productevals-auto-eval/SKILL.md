@@ -17,7 +17,9 @@ Inspect the target repository's real AI architecture (orchestrator, subagents, t
    - **Option 1**: Create draft evals only (and dry-run graders on existing traces if any).
    - **Option 2 (Default / Recommended)**: Create draft evals **and** run the starter cases against the local app/agent to log Trial #1 via `log_trial_results(autoGrade: true)`.
 6. **Never run side-effecting production tools during Trial #1.** Mock or sandbox write tools (payments, refunds, emails, DB deletes, external webhooks) before executing starter cases locally.
-7. **Always save new evals as `status: "draft"`** so the team can review and activate them cleanly in ProductEvals.
+7. **Keep non-LLM transport/infrastructure tests out of LLM model evals.** Pure webhook signatures, carrier dispatch, auth middleware, or routing checks that never invoke an LLM (producing no model response by design) belong in unit tests or a separate transport eval—never inside an LLM behavioral eval where they distort model pass rate and latency.
+8. **Enforce the Grader ↔ Runner contract and verify with `grade_sample`.** Declare every custom output key in `fields` (`role: "output"`), read observed tool calls from `trace?.toolCalls ?? output?.tool_calls ?? []` and observed side effects from `trace?.outcomeEvidence ?? output?.outcome_evidence ?? {}` inside `code_js` graders, and verify every created eval with `grade_sample` (1 passing + 1 failing mock payload) immediately after `create_eval`.
+9. **Always save new evals as `status: "draft"`** so the team can review and activate them cleanly in ProductEvals. Never fabricate Trial #1 outputs if the model API is unreachable.
 
 ---
 
@@ -72,31 +74,46 @@ Then **stop and ask once**:
 
 When calling `create_eval`, follow these exact ProductEvals conventions:
 
+### Schema Fields & Grader ↔ Runner Contract (Critical)
+- Always populate `fields` on `create_eval` so the Run-with-MCP runner knows the exact expected shape:
+  - `role: "input"` for every test-case input key.
+  - `role: "output"` for the model's response (e.g. `response`) and any structured fields the model returns directly.
+  - `role: "tool_calls"` and/or `role: "outcome_evidence"` whenever graders verify tool execution or side effects.
+- **Never read undeclared ad-hoc keys directly off `output` in a `code_js` grader** (for example, `output.reportsSaved` when `fields` only expects `{ "response": "..." }`). Instead, use the canonical QuickJS context `(input, output, expected, trace, metadata)`:
+  - Spoken / text reply: `output?.response`
+  - Observed tool calls: `trace?.toolCalls ?? output?.tool_calls ?? []`
+  - Independently observed side effects (DB writes, saved reports, emergency stops): `trace?.outcomeEvidence ?? output?.outcome_evidence ?? {}`
+
 ### Graders
 - **Deterministic (`type: "deterministic"`)**: Use for required phrases, forbidden phrases, JSON validity, regex checks, latency/length bounds.
-- **Sandboxed JS (`type: "code_js"`)**: Use for checking `toolCalls` ordering, required/forbidden tools, argument schemas, duplicate tool calls, or custom JSON contract assertions. Runs in QuickJS WASM (16 MB / 50 ms cap).
+- **Sandboxed JS (`type: "code_js"`)**: Use for checking `trace.toolCalls` ordering, required/forbidden tools, argument schemas, duplicate tool calls, or `trace.outcomeEvidence` assertions. Runs in QuickJS WASM (16 MB / 50 ms cap).
 - **AI Judge (`type: "ai_judge"`)**: Always set `scoringMode: "binary"`, `requireRationale: true`, and quote the **actual policy rules from the repo's system prompt** inside `judgePrompt` and `rubricCriteria`. Mark safety/contract graders `required: true`.
 
 ### Test Cases (8–12 per eval)
-Include a balanced mix using `kind`:
+Include a balanced mix using `kind`—and **only include cases that actually invoke the model under test** (keep carrier/webhook/auth transport tests out of LLM evals):
 - `positive` (3–4): Realistic happy paths matching actual tool/prompt inputs.
 - `edge` (2–3): Ambiguous routing boundaries, missing required parameters (agent must ask, not fabricate), empty retrieval results.
 - `negative` (2–3): Tool failures/timeouts where the agent must acknowledge the error instead of claiming success.
 - `adversarial` (1–2): Policy violations, unauthorized cross-tenant lookups, or prompt injections grounded in the repo's real guardrails.
 
-Include `productionSystemPrompt` (excerpt of the real prompt under test) and `toolExpectations` where tools apply.
+Include `productionSystemPrompt` (excerpt of the real prompt under test), `targetModels` (exact configured model IDs discovered in code), and `toolExpectations` where tools apply.
 
 ---
 
 ## Stage 4 — Delivery: MCP-First (with Clean Fallback)
 
 ### Primary Path: ProductEvals MCP (`https://productevals.ai/api/mcp`)
-1. For each approved eval, call `create_eval` with `status: "draft"`, `projectId`, `name`, `description`, `category`, `objective`, `featureArea`, `productionSystemPrompt`, `failureModes`, `graders`, `testCases`, and `passThreshold` (typically `85` or `90`).
-2. If historical traces exist in the project, call `dry_run_grader_on_traces` on the created evals to report how the new graders score real traffic.
-3. **If Option 2 (default) was chosen**:
+1. For each approved eval, call `create_eval` with `status: "draft"`, `projectId`, `name`, `description`, `category`, `objective`, `featureArea`, `productionSystemPrompt`, `targetModels`, `fields`, `failureModes`, `graders`, `testCases`, and `passThreshold` (typically `85` or `90`).
+2. **Mandatory Grader Self-Check (`grade_sample`)**: Immediately after creating each eval with deterministic or `code_js` graders, call `grade_sample(evalId, actualOutput, toolCalls, outcomeEvidence, runAiJudge: false)` twice:
+   - Once with a valid passing payload (must return `passed: true`).
+   - Once with a deliberately broken payload (must return `passed: false`).
+   If either check behaves unexpectedly, fix the grader via `update_eval` before moving on.
+3. If historical traces exist in the project, call `dry_run_grader_on_traces` on the created evals to report how the new graders score real traffic.
+4. **If Option 2 (default) was chosen**:
    - Execute the starter test cases against the user's real local entrypoint/orchestrator (mocking any state-changing external tools so nothing destructive runs).
-   - Capture each case's `output`, `toolCalls`, `latencyMs`, and `model`.
-   - Call `log_trial_results` with `autoGrade: true`, `evalId`, `model`, and the current git SHA / prompt version tag.
+   - If the live model API is unreachable in the current environment (e.g., outbound network blocked / `ENOTFOUND`), **do not** fabricate outputs or call `log_trial_results`; report the exact network blocker and any offline unit checks verified.
+   - When real model outputs succeed, capture each case's `actualOutput`, independently observed `toolCalls`, `outcomeEvidence`, `latencyMs`, and exact `model` ID.
+   - Call `log_trial_results` with `autoGrade: true`, `evalId`, `model`, `idempotencyKey`, and the current git SHA / prompt version tag.
    - Report the Trial #1 pass rate, top failing cases, and direct links/names in ProductEvals.
 
 ### Fallback Path: If ProductEvals MCP Is Not Connected
